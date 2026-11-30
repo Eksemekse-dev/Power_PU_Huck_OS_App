@@ -23,9 +23,63 @@ jobs:
             libnewlib-arm-none-eabi \
             python3
 
-      - name: Build natywny port_max_power.bin
+      - name: Build native port_max_power.bin
         run: |
           mkdir -p out/bin
+          cat << 'EOF' > out/bin/huck.h
+          #ifndef HUCK_H
+          #define HUCK_H
+
+          #include <stdbool.h>
+          #include <stddef.h>
+          #include <stdint.h>
+
+          #define HUCK_BIN_MAGIC       0x4E494248u
+          #define HUCK_BIN_ABI_VERSION 1u
+          #define HUCK_BIN_RAM_SIZE    8192u
+
+          #define HUCK_BTN_LEFT        (1u << 0)
+          #define HUCK_BTN_CENTER      (1u << 1)
+          #define HUCK_BTN_RIGHT       (1u << 2)
+          #define HUCK_BTN_BT          (1u << 3)
+
+          typedef struct {
+              uint32_t magic;
+              uint16_t abi_version;
+              uint16_t flags;
+              uint32_t entry_off;
+              uint32_t got_off;
+              uint32_t got_count;
+              uint32_t bss_off;
+              uint32_t bss_size;
+              uint32_t total_size;
+          } huck_bin_hdr_t;
+
+          typedef struct {
+              uint32_t abi_version;
+              uint32_t struct_size;
+              void (*delay_ms)(uint32_t ms);
+              uint32_t (*millis)(void);
+              void (*yield)(void);
+              bool (*should_stop)(void);
+              void (*led_set_hsv)(uint16_t h, uint8_t s, uint8_t v);
+              void (*led_off)(void);
+              void (*matrix_clear)(void);
+              void (*matrix_set_pixel)(uint8_t row, uint8_t col, uint8_t brightness);
+              void (*matrix_show_bitmap)(const uint8_t rows[5], uint8_t brightness);
+              void (*beep)(uint16_t freq_hz, uint16_t duration_ms);
+              void (*sound_stop)(void);
+              uint32_t (*buttons_get)(void);
+              bool (*usb_is_connected)(void);
+              bool (*usb_hid_begin)(void);
+              void (*usb_hid_key)(uint8_t mod, uint8_t keycode, uint16_t hold_ms);
+              void (*usb_hid_type)(const char *text, uint16_t char_delay_ms);
+              void (*usb_hid_end)(void);
+          } huck_app_api_t;
+
+          #endif
+          EOF
+
           cat << 'EOF' > out/bin/port_max_power_bin.c
           #include <stdbool.h>
           #include <stdint.h>
@@ -140,13 +194,16 @@ jobs:
           }
           EOF
 
-          INC_DIR="lib/pbio/include"
-          if [ ! -f "$INC_DIR/huck.h" ]; then
-            INC_DIR="."
+          INC_ARGS="-Iout/bin"
+          if [ -d "lib/pbio/include" ]; then
+            INC_ARGS="$INC_ARGS -Ilib/pbio/include"
+          fi
+          if [ -f "huck.h" ]; then
+            INC_ARGS="$INC_ARGS -I."
           fi
 
           arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -fPIC -fPIE -Os -ffreestanding -Wall -Wextra \
-            -I"$INC_DIR" \
+            $INC_ARGS \
             -c out/bin/port_max_power_bin.c -o out/bin/port_max_power_bin.o
 
           arm-none-eabi-ld -e app_main -Ttext=0x0 --nmagic out/bin/port_max_power_bin.o -o out/bin/app.elf
